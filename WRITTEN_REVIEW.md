@@ -17,6 +17,7 @@
 - The `buildGlobalSummary` function is also quite inefficient
    - A raw sql statement can do the job on one single query
    - There is an unused query to fetch employee information
+- Eventually, as the database grows, it will be good to review the need for indexes on the tables that grow fastest
 
 ## Part 2 — Company-wide payroll summary
 
