@@ -69,12 +69,48 @@ describe('payroll-api routes (E6-E9)', () => {
     expect(body.every((r: any) => r.amount >= 3000)).toBe(true);
   });
 
-  it('E9 GET /reports/global-summary returns totals', async () => {
+  it('E9 GET /reports/global-summary returns totals grouped by currency', async () => {
     const res = await app.request('/reports/global-summary');
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toHaveProperty('totalEarnings');
-    expect(body).toHaveProperty('totalDeductions');
-    expect(body).toHaveProperty('totalEmployerCost');
+    expect(Array.isArray(body.totalsByCurrency)).toBe(true);
+
+    const byCurrency = Object.fromEntries(
+      body.totalsByCurrency.map((row: { currency: string }) => [row.currency, row])
+    );
+
+    // Seed minima — later tests may add items, so we assert floors rather than exact totals.
+    expect(byCurrency.EUR.totalEarnings).toBeGreaterThanOrEqual(8083.33);
+    expect(byCurrency.EUR.totalDeductions).toBeGreaterThanOrEqual(1579.17);
+    expect(byCurrency.EUR.totalEmployerCost).toBeGreaterThanOrEqual(650.12);
+    expect(byCurrency.GBP.totalEarnings).toBeGreaterThanOrEqual(7000.1);
+    expect(byCurrency.USD.totalEarnings).toBeGreaterThanOrEqual(9758.89);
+  });
+
+  it('global summary increases the matching currency bucket after a new pay item', async () => {
+    const beforeRes = await app.request('/reports/global-summary');
+    const before = await beforeRes.json();
+    const gbpBefore = before.totalsByCurrency.find((row: { currency: string }) => row.currency === 'GBP');
+
+    const addRes = await app.request('/pay-items', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        payrollCycleId: 3,
+        employeeId: 3,
+        type: 'earning',
+        amount: 250.5,
+        currency: 'GBP',
+      }),
+    });
+    expect(addRes.status).toBe(200);
+
+    const afterRes = await app.request('/reports/global-summary');
+    const after = await afterRes.json();
+    const gbpAfter = after.totalsByCurrency.find((row: { currency: string }) => row.currency === 'GBP');
+
+    expect(gbpAfter.totalEarnings).toBeCloseTo(gbpBefore.totalEarnings + 250.5);
+    expect(gbpAfter.totalDeductions).toBeCloseTo(gbpBefore.totalDeductions);
+    expect(gbpAfter.totalEmployerCost).toBeCloseTo(gbpBefore.totalEmployerCost);
   });
 });

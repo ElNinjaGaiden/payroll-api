@@ -48,7 +48,7 @@ app.post('/payroll-cycles', (c) => {
             currency: item.currency,
           }).run();
         }
-      }
+      };
       return inserted;
     });
     return c.json({ id: result.id, status: result.status });
