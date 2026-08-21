@@ -27,3 +27,40 @@ Extended `/reports/global-summary` to aggregate in a single `SUM(...) FILTER (WH
 - All of that after the first observations I made generally speaking, like the lack of validations for inputs or error handling.
 - I did use AI to implement the Part 2. Cursor to be exact. Since the requirement was quite simple, and the major change would be in the existing `buildGlobalSummary`,
 I prepared a prompt asking Cursor to read the requirement, to consider my observations about the inefficiency in that specific function to take into account in the changes to be done.
+
+## Notes on Option B of Part 2
+- I talked a little bit about it with Cursor and, even though I had the time, I decided to leave it out because I feel that instead of just doing it, it provides a nice space to talk during the Review Session. Here are the considerations and trade-offs we discussed:
+
+```
+**Not very complex as code. More complex as a product decision than Option A was.** The state machine itself is a small map and a couple of guards. The time cost is the edge cases and the existing tests, which currently assume you can jump `draft → approved` and still add pay items afterwards.
+
+What is already there:
+
+- Cycles already have `status`, default `draft`.
+- Create always starts as `draft`.
+- `POST /payroll-cycles/:id/approve` blindly sets `approved`. It does not check the current status and it skips `processing`.
+- `POST /pay-items` never looks at cycle status.
+- Seed data only uses `draft` and `approved`. There is no `processing` or `paid`.
+
+A tight version that fits the 1-hour budget is:
+
+1. A legal-transition map: `draft → processing → approved → paid`.
+2. A transition endpoint (or keep `/approve` and add the missing steps).
+3. Reject anything else with `400`/`409` (skip, reverse, unknown cycle).
+4. Block `POST /pay-items` once status is `approved` or `paid`. `processing` can stay writable; the brief only locks items after approve.
+5. Tests for the happy path, an illegal skip, and a rejected insert on an approved cycle.
+
+That is maybe **45–75 minutes** if you keep the scope tight. It is more files and more tests than Option A, but it is not a schema redesign. `status` is already a string column; you do not need a migration for this exercise.
+
+The things that actually take thought:
+
+- **Existing tests will fight you.** `E5` approves cycle 2 from `draft`. `E7` then posts a pay item to that same cycle. Your Option A test posts an earning to cycle 3, which is already `approved` in seed. A correct lock would fail those tests unless you update them (create a fresh draft cycle, or move the insert before approve).
+- **Read-only is underspecified.** There is no PATCH/DELETE for pay items today, so “read-only” currently means “no new inserts.” Worth saying that in the note. You do not need to invent update/delete endpoints just to lock them.
+- **`/approve` vs a generic transition.** Keeping `/approve` is nicer for the existing test, but then it should only work from `processing`, not from `draft`. That is the whole point of “only legal transitions.”
+- **No reverse, no skip.** `paid → draft` and `draft → approved` should fail. Missing cycle should fail. Approving twice should fail.
+- **Concurrency** is a nice mention, not something you need to implement. A single `UPDATE ... WHERE id = ? AND status = ?` is enough to show you thought about it.
+
+The interesting interview answer is not the map. It is: lock at `approved` not `paid`, leave `processing` editable, do not skip `processing`, and call out that the current suite writes to approved cycles.
+```
+
+Again, I see all those changes as quite "simple", either to be done manually or with AI, but for the sake of keeping the conversation open, I will leave it out for now.
